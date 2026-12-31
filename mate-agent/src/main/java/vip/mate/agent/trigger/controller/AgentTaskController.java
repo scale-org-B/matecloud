@@ -1,0 +1,186 @@
+package vip.mate.agent.trigger.controller;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import vip.mate.agent.application.command.AgentContextAssemblerService.TurnContextOptions;
+import vip.mate.agent.application.command.AgentTaskCommandService;
+import vip.mate.agent.application.command.AgentTaskCommandService.CreateTaskCommand;
+import vip.mate.agent.application.query.IAgentTaskQueryService;
+import vip.mate.agent.application.query.IAgentTaskQueryService.AgentTaskDetailView;
+import vip.mate.agent.application.query.IAgentTaskQueryService.AgentTaskView;
+import vip.mate.agent.infrastructure.adapter.port.SseAgentEventPublisher;
+import vip.mate.agent.types.enums.HitlPolicy;
+import vip.mate.agent.types.enums.TaskMode;
+import vip.mate.agent.types.enums.TaskStatus;
+import vip.mate.base.result.Result;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/agent/tasks")
+@RequiredArgsConstructor
+public class AgentTaskController {
+
+    private final AgentTaskCommandService commandService;
+    private final IAgentTaskQueryService queryService;
+    private final SseAgentEventPublisher eventPublisher;
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record CreateTaskRequest(
+            String agentCode,
+            String title,
+            String goal,
+            TaskMode mode,
+            HitlPolicy hitlPolicy,
+            String modelCode,
+            List<String> skillCodes,
+            Boolean enableKnowledge,
+            String knowledgeCategory,
+            Boolean enableMemory,
+            List<String> connectorIds,
+            List<String> attachmentIds,
+            String attachmentContext,
+            String projectCode,
+            Boolean enableTools
+    ) {
+        public CreateTaskCommand toCommand() {
+            return new CreateTaskCommand(agentCode, title, goal, mode, hitlPolicy);
+        }
+
+        public TurnContextOptions toOptions() {
+            return new TurnContextOptions(modelCode, skillCodes, enableKnowledge, knowledgeCategory,
+                    enableMemory, connectorIds, attachmentIds, attachmentContext, projectCode, enableTools);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PostMessageRequest(
+            String message,
+            String modelCode,
+            List<String> skillCodes,
+            Boolean enableKnowledge,
+            String knowledgeCategory,
+            Boolean enableMemory,
+            List<String> connectorIds,
+            List<String> attachmentIds,
+            String attachmentContext,
+            String projectCode,
+            Boolean enableTools
+    ) {
+        public TurnContextOptions toOptions() {
+            return new TurnContextOptions(modelCode, skillCodes, enableKnowledge, knowledgeCategory,
+                    enableMemory, connectorIds, attachmentIds, attachmentContext, projectCode, enableTools);
+        }
+    }
+
+    public record RenameTaskRequest(String title) {}
+
+    @GetMapping
+    @SaCheckPermission(value = {"agent:task:list", "agent:chat:view"}, mode = SaMode.OR)
+    public Result<List<AgentTaskView>> list(
+            @RequestParam(required = false) TaskStatus status,
+            @RequestParam(defaultValue = "30") int limit) {
+        return Result.ok(queryService.listRecent(status, limit));
+    }
+
+    @GetMapping("/{id}")
+    @SaCheckPermission(value = {"agent:task:list", "agent:chat:view"}, mode = SaMode.OR)
+    public Result<AgentTaskDetailView> detail(@PathVariable String id) {
+        return Result.ok(queryService.detail(id));
+    }
+
+    @PostMapping
+    @SaCheckPermission("agent:chat:view")
+    public Result<AgentTaskDetailView> create(@RequestBody CreateTaskRequest req) {
+        var task = commandService.createTask(req.toCommand(), req.toOptions());
+        return Result.ok(queryService.detail(task.getId()));
+    }
+
+    @PostMapping("/{id}/messages")
+    @SaCheckPermission("agent:chat:view")
+    public Result<AgentTaskDetailView> postMessage(@PathVariable String id,
+                                                   @RequestBody PostMessageRequest req) {
+        commandService.postMessage(id, req.message(), req.toOptions());
+        return Result.ok(queryService.detail(id));
+    }
+
+    @PostMapping("/{id}/regenerate")
+    @SaCheckPermission("agent:chat:view")
+    public Result<AgentTaskDetailView> regenerate(@PathVariable String id,
+                                                  @RequestBody(required = false) TurnContextOptions options) {
+        commandService.regenerateLastTurn(id, options);
+        return Result.ok(queryService.detail(id));
+    }
+
+    @PostMapping("/{id}/fork")
+    @SaCheckPermission("agent:chat:view")
+    public Result<AgentTaskDetailView> fork(@PathVariable String id,
+                                            @RequestParam(required = false) String upToStepId) {
+        var branch = commandService.forkTask(id, upToStepId);
+        return Result.ok(queryService.detail(branch.getId()));
+    }
+
+    @PostMapping("/{id}/steps/{stepId}/edit")
+    @SaCheckPermission("agent:chat:view")
+    public Result<AgentTaskDetailView> editStep(@PathVariable String id,
+                                                @PathVariable String stepId,
+                                                @RequestBody PostMessageRequest req) {
+        var result = commandService.editAndResend(id, stepId, req.message(), req.toOptions());
+        return Result.ok(queryService.detail(result.getId()));
+    }
+
+    @GetMapping("/{id}/export")
+    @SaCheckPermission("agent:chat:view")
+    public Result<String> exportMarkdown(@PathVariable String id) {
+        return Result.ok(commandService.exportMarkdown(id));
+    }
+
+    @PatchMapping("/{id}/title")
+    @SaCheckPermission("agent:chat:view")
+    public Result<AgentTaskView> rename(@PathVariable String id, @RequestBody RenameTaskRequest req) {
+        commandService.renameTask(id, req.title());
+        return Result.ok(queryService.detail(id).task());
+    }
+
+    @DeleteMapping("/{id}")
+    @SaCheckPermission("agent:chat:view")
+    public Result<Void> delete(@PathVariable String id) {
+        commandService.deleteTask(id);
+        return Result.ok();
+    }
+
+    @PostMapping("/{id}/plan/approve")
+    @SaCheckPermission("agent:task:approve")
+    public Result<AgentTaskDetailView> approvePlan(@PathVariable String id) {
+        commandService.approvePlan(id);
+        return Result.ok(queryService.detail(id));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @SaCheckPermission("agent:task:cancel")
+    public Result<AgentTaskDetailView> cancel(@PathVariable String id) {
+        commandService.cancel(id);
+        return Result.ok(queryService.detail(id));
+    }
+
+    @GetMapping(value = "/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @SaCheckPermission("agent:chat:view")
+    public SseEmitter stream(@PathVariable String id) {
+        // Verify ownership before opening the stream.
+        commandService.mustOwn(id);
+        return eventPublisher.subscribe(id);
+    }
+}

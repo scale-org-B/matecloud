@@ -1,0 +1,67 @@
+# Minimal service config. Everything else is inherited from:
+#   - classpath:mate-defaults.yml (packaged in mate-base)
+#   - nacos:mate-infra-${profile}.yml  (single shared infra config)
+#   - nacos:${app-name}-${profile}.yml (optional per-service overrides)
+
+spring:
+  application:
+    name: mate-agent
+  config:
+    import:
+      - classpath:mate-defaults.yml
+      - optional:nacos:mate-infra-${spring.profiles.active:dev}.yml
+      - optional:nacos:${spring.application.name}-${spring.profiles.active:dev}.yml
+  flyway:
+    mixed: true
+  cloud:
+    nacos:
+      discovery:
+        metadata:
+          gateway-path: /api/v1/agent/**
+
+mate:
+  module:
+    code: agent
+  agent:
+    auth:
+      signature-required: ${MATE_AGENT_SIGNATURE_REQUIRED:true}
+      secret: ${MATE_GATEWAY_INTERNAL_SECRET:dev-only-gateway-internal-secret-change-in-prod-min-32}
+      skew-ms: 300000
+    runner:
+      workspace-root: ${MATE_AGENT_WORKSPACE_ROOT:${java.io.tmpdir}/mate-agent-worktrees}
+      repo-root: ${MATE_AGENT_REPO_ROOT:}
+      command-timeout-seconds: ${MATE_AGENT_CMD_TIMEOUT:60}
+      max-output-bytes: 65536
+    acp:
+      claude-code:
+        enabled: ${MATE_AGENT_ACP_CLAUDE_ENABLED:false}
+        binary: ${MATE_AGENT_ACP_CLAUDE_BIN:claude}
+      codex:
+        enabled: ${MATE_AGENT_ACP_CODEX_ENABLED:false}
+        binary: ${MATE_AGENT_ACP_CODEX_BIN:codex}
+      opencode:
+        enabled: ${MATE_AGENT_ACP_OPENCODE_ENABLED:false}
+        binary: ${MATE_AGENT_ACP_OPENCODE_BIN:opencode}
+    prometheus:
+      base-url: ${MATE_AGENT_PROMETHEUS_URL:}
+    im:
+      callback-base-url: ${MATE_AGENT_IM_CALLBACK_BASE_URL:}
+      feishu:
+        webhook-url: ${MATE_AGENT_IM_FEISHU_WEBHOOK:}
+        secret: ${MATE_AGENT_IM_FEISHU_SECRET:}
+      wecom:
+        webhook-url: ${MATE_AGENT_IM_WECOM_WEBHOOK:}
+      dingtalk:
+        webhook-url: ${MATE_AGENT_IM_DINGTALK_WEBHOOK:}
+        secret: ${MATE_AGENT_IM_DINGTALK_SECRET:}
+    bridge:
+      token: ${MATE_AGENT_BRIDGE_TOKEN:dev-only-bridge-token-change-in-prod}
+    alertmanager:
+      webhook-token: ${MATE_AGENT_ALERTMANAGER_TOKEN:dev-only-alertmanager-token-change-in-prod}
+
+server:
+  port: 9070
+
+logging:
+  level:
+    vip.mate.agent: debug
