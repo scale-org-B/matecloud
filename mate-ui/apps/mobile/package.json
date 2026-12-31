@@ -22,7 +22,7 @@
     "pinia": "^2.3.0"
   },
   "devDependencies": {
-    "@dcloudio/types": "^3.4.18",
+    "@dcloudio/types": "^3.4.32",
     "@dcloudio/uni-cli-shared": "3.0.0-4030620241128001",
     "@dcloudio/vite-plugin-uni": "3.0.0-4030620241128001",
     "typescript": "^5.7.0",
