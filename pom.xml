@@ -109,7 +109,7 @@
 
         <!-- OSS -->
         <minio.version>8.6.0</minio.version>
-        <aws-s3.version>2.46.17</aws-s3.version>
+        <aws-s3.version>2.61.7</aws-s3.version>
 
         <!-- Logging -->
         <logstash-logback.version>9.0</logstash-logback.version>
