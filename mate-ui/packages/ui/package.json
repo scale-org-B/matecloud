@@ -8,7 +8,7 @@
     "class-variance-authority": "^0.7.1",
     "element-plus": "^2.13.7",
     "@vscode/markdown-it-katex": "^1.1.1",
-    "highlight.js": "^11.10.0",
+    "highlight.js": "^11.13.0",
     "katex": "^0.18.11",
     "markdown-it": "^14.4.0",
     "vue": "^3.5.48"
